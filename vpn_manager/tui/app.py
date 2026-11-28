@@ -11,11 +11,13 @@ from vpn_manager.tui import (
     credentials_screen,
     delete_screen,
     import_screen,
+    nordvpn_screen,
 )
 
 MENU_ITEMS = [
     ("Zugangsdaten verwalten", credentials_screen.run),
     ("Import (OpenVPN/WireGuard)", import_screen.run),
+    ("NordVPN-Import (Download)", nordvpn_screen.run),
     ("Zugangsdaten auf Verbindungen anwenden", apply_credentials_screen.run),
     ("Autoconnect deaktivieren", autoconnect_screen.run),
     ("VPN-Verbindungen löschen", delete_screen.run),

@@ -62,6 +62,16 @@ def info(screen, title: str, text: str) -> None:
     run_form(form)
 
 
+def status(screen, title: str, text: str) -> None:
+    """Zeigt eine Meldung ohne auf Eingaben zu warten (Fortschritt langer Abläufe)."""
+    form = GridForm(screen, title, 1, 1)
+    form.add(Label(text.ljust(DIALOG_WIDTH)), 0, 0)
+    form.draw()
+    screen.refresh()
+    # Ohne refresh=False würde die Meldung sofort wieder übermalt.
+    screen.popWindow(refresh=False)
+
+
 def confirm(screen, title: str, text: str) -> bool:
     buttons = ButtonBar(screen, [("Ja", "yes"), ("Nein", "no")])
     form = GridForm(screen, title, 1, 2)
@@ -158,6 +168,7 @@ def pick_connections(
     *,
     labels: dict[str, str] | None = None,
     preselect: set[str] | None = None,
+    empty_text: str = "Keine Verbindung markiert.",
 ) -> list[str]:
     """Checkbox-Mehrfachauswahl über Verbindungsnamen. Leere Liste = Abbruch.
 
@@ -183,5 +194,5 @@ def pick_connections(
         return []
     selected = tree.getSelection()
     if not selected:
-        info(screen, title, "Keine Verbindung markiert.")
+        info(screen, title, empty_text)
     return selected

@@ -9,10 +9,79 @@ from vpn_manager import importer, nmcli
 from vpn_manager.tui import common
 
 
-def _connection_snapshot() -> dict[str, str]:
+def connection_snapshot() -> dict[str, str]:
     """{uuid: name} aller Verbindungen – lesend, läuft auch im Dry-Run echt."""
     result = nmcli.run_nmcli(nmcli.build_uuid_list_command(), dry_run=False)
     return nmcli.parse_uuid_list(result.stdout)
+
+
+def import_items(
+    screen, items, known: dict[str, str], profile, dry_run: bool, title: str = "Import"
+) -> list[str]:
+    """Importiert `items` und liefert je Datei eine Ergebniszeile.
+
+    `known` ist der Stand von `connection_snapshot()` vor dem Import. Jede neue
+    Verbindung bekommt autoconnect=no und optional die Zugangsdaten aus `profile`.
+    """
+    results = []
+    existing_names = set(known.values())
+    for number, item in enumerate(items, 1):
+        common.status(screen, title, f"Import {number}/{len(items)}: {item.path.name}")
+        # Auch Dateien gleichen Stamms im selben Ordner (test.conf + test.ovpn)
+        # kollidieren – deshalb wird existing_names im Lauf mitgeführt.
+        if item.path.stem in existing_names:
+            results.append(
+                f"{item.path.name}: übersprungen – Verbindung '{item.path.stem}' existiert bereits"
+            )
+            continue
+
+        try:
+            nmcli.run_nmcli(
+                nmcli.build_import_command(item.conn_type, str(item.path)), dry_run=dry_run
+            )
+        except nmcli.NmcliError as exc:
+            results.append(f"{item.path.name}: FEHLER beim Import - {exc}")
+            continue
+
+        if dry_run:
+            identifier = name = item.path.stem
+        else:
+            try:
+                current = connection_snapshot()
+            except nmcli.NmcliError as exc:
+                results.append(f"{item.path.name}: Import OK, Verbindungsliste nicht lesbar - {exc}")
+                continue
+            created = nmcli.new_connections(known, current)
+            known = current
+            if not created:
+                results.append(f"{item.path.name}: Import lief durch, neue Verbindung nicht gefunden")
+                continue
+            # Adressierung über die UUID: eindeutig auch bei doppelten Namen.
+            identifier, name = created[0]
+
+        existing_names.add(name)
+
+        try:
+            nmcli.ensure_autoconnect_off(identifier, dry_run=dry_run)
+        except nmcli.NmcliError as exc:
+            results.append(
+                f"{item.path.name}: Import OK ({name}), aber autoconnect konnte NICHT "
+                f"deaktiviert werden - {exc}"
+            )
+            continue
+
+        try:
+            if item.conn_type == "openvpn" and profile is not None:
+                data_cmd, secret_cmd = nmcli.build_openvpn_credentials_commands(
+                    identifier, profile.username, profile.password
+                )
+                nmcli.run_nmcli(data_cmd, dry_run=dry_run)
+                nmcli.run_nmcli(secret_cmd, dry_run=dry_run)
+            results.append(f"{item.path.name}: OK ({name})")
+        except nmcli.NmcliError as exc:
+            results.append(f"{item.path.name}: Import OK ({name}), Zugangsdaten FEHLER - {exc}")
+
+    return results
 
 
 def run(screen, dry_run: bool) -> None:
@@ -36,7 +105,7 @@ def run(screen, dry_run: bool) -> None:
         return
 
     try:
-        known = _connection_snapshot()
+        known = connection_snapshot()
     except nmcli.NmcliError as exc:
         common.info(screen, "Fehler", f"Verbindungsliste nicht lesbar:\n{exc}")
         return
@@ -77,60 +146,5 @@ def run(screen, dry_run: bool) -> None:
         if chosen:
             profile = profiles[chosen]
 
-    results = []
-    for item in items:
-        # Auch Dateien gleichen Stamms im selben Ordner (test.conf + test.ovpn)
-        # kollidieren – deshalb wird existing_names im Lauf mitgeführt.
-        if item.path.stem in existing_names:
-            results.append(
-                f"{item.path.name}: übersprungen – Verbindung '{item.path.stem}' existiert bereits"
-            )
-            continue
-
-        try:
-            nmcli.run_nmcli(
-                nmcli.build_import_command(item.conn_type, str(item.path)), dry_run=dry_run
-            )
-        except nmcli.NmcliError as exc:
-            results.append(f"{item.path.name}: FEHLER beim Import - {exc}")
-            continue
-
-        if dry_run:
-            identifier = name = item.path.stem
-        else:
-            try:
-                current = _connection_snapshot()
-            except nmcli.NmcliError as exc:
-                results.append(f"{item.path.name}: Import OK, Verbindungsliste nicht lesbar - {exc}")
-                continue
-            created = nmcli.new_connections(known, current)
-            known = current
-            if not created:
-                results.append(f"{item.path.name}: Import lief durch, neue Verbindung nicht gefunden")
-                continue
-            # Adressierung über die UUID: eindeutig auch bei doppelten Namen.
-            identifier, name = created[0]
-
-        existing_names.add(name)
-
-        try:
-            nmcli.ensure_autoconnect_off(identifier, dry_run=dry_run)
-        except nmcli.NmcliError as exc:
-            results.append(
-                f"{item.path.name}: Import OK ({name}), aber autoconnect konnte NICHT "
-                f"deaktiviert werden - {exc}"
-            )
-            continue
-
-        try:
-            if item.conn_type == "openvpn" and profile is not None:
-                data_cmd, secret_cmd = nmcli.build_openvpn_credentials_commands(
-                    identifier, profile.username, profile.password
-                )
-                nmcli.run_nmcli(data_cmd, dry_run=dry_run)
-                nmcli.run_nmcli(secret_cmd, dry_run=dry_run)
-            results.append(f"{item.path.name}: OK ({name})")
-        except nmcli.NmcliError as exc:
-            results.append(f"{item.path.name}: Import OK ({name}), Zugangsdaten FEHLER - {exc}")
-
+    results = import_items(screen, items, known, profile, dry_run)
     common.info(screen, "Import abgeschlossen", "\n".join(results))

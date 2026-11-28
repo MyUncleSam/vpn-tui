@@ -57,6 +57,91 @@ class ScreenTestCase(unittest.TestCase):
         return nmcli.CommandResult(["nmcli"], 0, stdout, "")
 
 
+class NordVpnScreenTests(ScreenTestCase):
+    def _run(self, *, existing=(), autoconnect_error=None, dry_run=False, count="1", limit=1):
+        from vpn_manager import nordvpn
+        from vpn_manager.tui import common, nordvpn_screen
+
+        state = {f"uuid-{n}": n for n in existing}
+        imported = []
+
+        def run_nmcli(args, dry_run=False, **kwargs):
+            if "UUID,NAME" in args:
+                return self.ok_result("".join(f"{u}:{n}\n" for u, n in state.items()))
+            if args[:2] == ["connection", "import"]:
+                name = Path(args[-1]).stem
+                imported.append(name)
+                if not dry_run:
+                    state[f"uuid-{name}"] = name
+            return self.ok_result()
+
+        def download(hostname, protocol, v26, folder):
+            return Path(folder) / nordvpn.config_filename(hostname, protocol, v26)
+
+        countries = [nordvpn.Country(14, "AT", "Austria")]
+        with mock.patch.object(common, "choose", side_effect=["tcp", "pick"]), mock.patch.object(
+            common, "pick_connections", return_value=["AT", "AT_2.6"]
+        ), mock.patch.object(common, "prompt_text", return_value=count), mock.patch.object(
+            common, "confirm", return_value=True
+        ), mock.patch.object(common, "pick_profile", return_value=None), mock.patch.object(
+            common, "status"
+        ), mock.patch.object(common, "info") as info, mock.patch.object(
+            nordvpn_screen.creds, "load_profiles", return_value={}
+        ), mock.patch.object(
+            nordvpn, "list_countries", return_value=countries
+        ), mock.patch.object(
+            nordvpn, "list_hostnames", return_value=["at1.nordvpn.com"]
+        ) as list_hostnames, mock.patch.object(
+            nordvpn, "download_config", side_effect=download
+        ), mock.patch.object(nmcli, "run_nmcli", side_effect=run_nmcli), mock.patch.object(
+            nmcli, "ensure_autoconnect_off", side_effect=autoconnect_error
+        ) as autoconnect_off:
+            nordvpn_screen.run(self.screen, dry_run=dry_run)
+
+        list_hostnames.assert_called_once_with(14, "tcp", limit)
+        return imported, autoconnect_off, info.call_args.args[2]
+
+    def test_imports_both_variants_with_autoconnect_off(self):
+        imported, autoconnect_off, report = self._run()
+
+        self.assertEqual(imported, ["at1.nordvpn.com.tcp", "at1.nordvpn.com.tcp_2.6"])
+        self.assertEqual(
+            [c.args[0] for c in autoconnect_off.call_args_list],
+            [f"uuid-{n}" for n in imported],
+        )
+        self.assertIn("Probleme: 0", report)
+
+    def test_empty_count_means_all_servers(self):
+        imported, _, _ = self._run(count="", limit=0)
+
+        self.assertEqual(len(imported), 2)
+
+    def test_existing_connections_are_skipped(self):
+        imported, _, _ = self._run(existing=["at1.nordvpn.com.tcp"])
+
+        self.assertEqual(imported, ["at1.nordvpn.com.tcp_2.6"])
+
+    def test_autoconnect_failure_is_reported_at_the_top(self):
+        _, _, report = self._run(autoconnect_error=nmcli.NmcliError(["nmcli"], 1, "boom"))
+
+        self.assertIn("Probleme: 2", report.splitlines()[0])
+        self.assertIn("NICHT", report.splitlines()[1])
+
+    def test_dry_run_passes_dry_run_to_modifying_calls(self):
+        _, autoconnect_off, _ = self._run(dry_run=True)
+
+        self.assertTrue(all(c.kwargs["dry_run"] for c in autoconnect_off.call_args_list))
+
+
+class StatusTests(ScreenTestCase):
+    def test_message_stays_visible_after_the_window_is_popped(self):
+        from vpn_manager.tui import common
+
+        common.status(self.screen, "Titel", "Läuft ...")
+
+        self.screen.popWindow.assert_called_once_with(refresh=False)
+
+
 class ImportScreenTests(ScreenTestCase):
     def _folder_with(self, *filenames):
         tmp = tempfile.TemporaryDirectory()

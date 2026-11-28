@@ -9,6 +9,8 @@ Menüpunkte:
 
 - **Zugangsdaten verwalten** – benannte Profile (Anbieter, Username, Passwort)
 - **Import** – alle `*.ovpn`/`*.conf` eines Ordners importieren, optional mit Zugangsdaten
+- **NordVPN-Import** – OpenVPN-Konfigurationen direkt herunterladen und
+  importieren (siehe unten)
 - **Zugangsdaten auf Verbindungen anwenden** – mehrere bestehende Verbindungen
   markieren und ein Zugangsdaten-Profil auf alle gleichzeitig anwenden
 - **Autoconnect deaktivieren** – zeigt den Autoconnect-Status aller
@@ -19,6 +21,24 @@ Jede vom Tool importierte Verbindung bekommt automatisch
 `connection.autoconnect no` – nichts wählt sich beim Systemstart von selbst ein.
 
 Das Tool installiert selbst keine Software.
+
+## NordVPN-Import
+
+1. UDP oder TCP wählen
+2. Länder markieren – je Land gibt es `AT` (klassische Konfiguration) und
+   `AT_2.6` (Variante für OpenVPN 2.6), auch beide zugleich – oder alle Länder
+   in einer der beiden Varianten nehmen
+3. Es werden alle Server importiert; optional lässt sich die Anzahl pro Eintrag
+   begrenzen (Feld leer lassen = alle)
+
+Geladen werden nur Standard-Server (kein Dedicated IP, Double VPN, Onion),
+ohne NordVPN-Login. Zum Verbinden braucht es die **Service-Zugangsdaten** aus
+dem Nord Account (manuelle Einrichtung), nicht E-Mail und Passwort.
+
+Bereits vorhandene Verbindungen werden übersprungen. Die Empfehlungen ändern
+sich laufend, ein erneuter Lauf kann also weitere Server hinzufügen. Die
+genutzte API ist nicht offiziell dokumentiert und kann sich ändern. Auch im
+Dry-Run werden Listen und Dateien abgerufen, importiert wird dabei nichts.
 
 ## Voraussetzungen
 
